@@ -51,6 +51,7 @@ class DateNavigationControlsTest {
                         dayCycle = 2,
                         timetableType = TimetableType.SPECIAL_A,
                         isViewingToday = false,
+                        followsToday = false,
                         canNavigatePrevious = true,
                         canNavigateNext = true,
                         isLoading = false

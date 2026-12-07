@@ -460,7 +460,7 @@ internal fun DateNavigationControls(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (!state.isLoading && !state.isViewingToday && onJumpToday != null) {
+                if (!state.isLoading && !state.isViewingToday && !state.followsToday && onJumpToday != null) {
                     Text(
                         text = "今",
                         style = denseLabelSmall11(),
