@@ -86,7 +86,7 @@ private fun WearNavApp() {
             UrlEditorScreen(onDismiss = { backStack.removeLastOrNull() })
         }
         entry<WeekRoute> {
-            WeekScreen()
+            WeekScreen(onDaySelected = { backStack.removeLastOrNull() })
         }
     }
     AppScaffold {

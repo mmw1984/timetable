@@ -129,6 +129,19 @@ class TimetableEngine @Inject constructor(
         navigateToAdjacentSchoolDay(previous = false)
     }
 
+    suspend fun selectDate(date: LocalDate) {
+        ensureInitialized()
+        refreshForDate(date, followsToday = date == LocalDate.now())
+        startTimerIfNeeded()
+    }
+
+    suspend fun jumpToToday() {
+        ensureInitialized()
+        val target = preferredSchoolDate(LocalDate.now(), repository.data.value) ?: LocalDate.now()
+        refreshForDate(target, followsToday = true)
+        startTimerIfNeeded()
+    }
+
     suspend fun refreshFromRemote(urlOverride: String? = null): Result<Unit> {
         ensureInitialized()
         val result = repository.refresh(urlOverride)
