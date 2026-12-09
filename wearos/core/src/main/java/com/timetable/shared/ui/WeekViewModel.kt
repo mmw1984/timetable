@@ -23,7 +23,9 @@ data class WeekDayItem(
     val dayLabel: String,
     val typeLabel: String,
     val preview: String,
-    val isToday: Boolean
+    val isToday: Boolean,
+    val timetableType: TimetableType = TimetableType.NORMAL,
+    val subjectCodes: List<String> = emptyList()
 )
 
 @HiltViewModel
@@ -55,19 +57,26 @@ class WeekViewModel @Inject constructor(
                 val dateStr = date.toString()
                 val dayCycle = data.dayRotation[dateStr]
                 val type = timetableTypeForDate(date, data)
-                val preview = buildPreview(dayCycle, data.subjectSchedule)
+                val codes = buildSubjectCodes(dayCycle, data.subjectSchedule)
+                val preview = codes.joinToString(" · ").ifBlank { "—" }
                 WeekDayItem(
                     date = date,
                     dateDisplay = displayFormatter.format(date),
                     dayLabel = if (dayCycle != null) "Day $dayCycle" else "—",
                     typeLabel = typeLabel(type),
                     preview = preview,
-                    isToday = date == today
+                    isToday = date == today,
+                    timetableType = type,
+                    subjectCodes = codes
                 )
             }
             _items.value = result
             _isLoading.value = false
         }
+    }
+
+    fun selectDate(date: LocalDate) {
+        viewModelScope.launch { engine.selectDate(date) }
     }
 
     private fun timetableTypeForDate(date: LocalDate, data: com.timetable.shared.data.repository.TimetableRepoData): TimetableType {
@@ -86,12 +95,22 @@ class WeekViewModel @Inject constructor(
         TimetableType.NONE -> "非上課日"
     }
 
-    private fun buildPreview(
+    private fun buildSubjectCodes(
         dayCycle: Int?,
         schedule: Map<Int, Map<Int, String>>
-    ): String {
-        if (dayCycle == null) return "—"
-        val map = schedule[dayCycle] ?: return "—"
-        return (1..4).mapNotNull { map[it]?.let { parseSubject(it) } }.joinToString(" · ").ifBlank { "—" }
+    ): List<String> {
+        if (dayCycle == null) return emptyList()
+        val map = schedule[dayCycle] ?: return emptyList()
+        // Distinct consecutive subjects across periods 1..8 (max 4 preview chips) so
+        // double periods don't repeat the same subject twice in the week preview.
+        val seen = mutableListOf<String>()
+        for (p in 1..8) {
+            val code = map[p]?.let { parseSubject(it) }?.takeIf { it.isNotBlank() } ?: continue
+            if (seen.lastOrNull() != code) {
+                seen.add(code)
+                if (seen.size == 4) break
+            }
+        }
+        return seen
     }
 }

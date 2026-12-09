@@ -76,16 +76,14 @@ class FullScheduleTileService : TileService() {
         if (groups.isEmpty()) {
             return@materialScope centeredText("今日沒有課程")
         }
-        // No titleSlot: Figma grid only (countdown tile owns "now").
-        // Max 8 groups: pairs with a three-slot last row for odd counts
-        // (4 -> 2+2 per Figma, 5 -> 2+3, 7 -> 2+2+3, 8 -> 2+2+2+2).
-        // Fixed kit row heights (expand rows turn pills into circles);
-        // twin spacers center the grid (vertical expand-sharing works).
+        val currentRangeStart = if (snapshot.isNextDay) -1 else com.timetable.shared.engine.timeToMinutes(snapshot.currentPeriod.start)
+        val currentRangeEnd = if (snapshot.isNextDay) -1 else com.timetable.shared.engine.timeToMinutes(snapshot.currentPeriod.end)
+        val screenWidthDp = requestParams.deviceConfiguration.screenWidthDp.toInt()
+        val safeRowWidthDp = (screenWidthDp - TILE_SAFE_HORIZONTAL_INSET_DP).coerceAtLeast(144)
+        val slot2Dp = ((safeRowWidthDp - TILE_GRID_GAP_DP) / 2f).coerceIn(SCHEDULE_SLOT_2_DP, 90f)
+        val slot3Dp = ((safeRowWidthDp - TILE_GRID_GAP_DP * 2) / 3f).coerceIn(SCHEDULE_SLOT_3_DP, 60f)
+
         val split = tileRowSplit(groups.size)
-        // Fixed kit row heights (expand rows turn pills into circles);
-        // twin spacers center the grid (vertical expand-sharing works).
-        // Three-wide rows are shorter (their 45dp pills suit ~40dp).
-        // Smaller type as rows grow (blog Ski-style tiers).
         val subjectSp = when {
             split.size <= 2 -> 16f
             split.size == 3 -> 15f
@@ -108,7 +106,18 @@ class FullScheduleTileService : TileService() {
                             if (rowIndex > 0) addContent(spacerDp(1, TILE_GRID_GAP_DP))
                             val row = groups.subList(index, minOf(index + slots, groups.size))
                             index += slots
-                            addContent(gridRow(row, subjectSp, rangeSp, split.size))
+                            addContent(
+                                gridRow(
+                                    row = row,
+                                    subjectSp = subjectSp,
+                                    rangeSp = rangeSp,
+                                    rowCount = split.size,
+                                    slot2Dp = slot2Dp,
+                                    slot3Dp = slot3Dp,
+                                    currentStartMin = currentRangeStart,
+                                    currentEndMin = currentRangeEnd
+                                )
+                            )
                         }
                         addContent(verticalSpring())
                     }
@@ -118,18 +127,20 @@ class FullScheduleTileService : TileService() {
     }
 
     /**
-     * One grid row: fixed kit widths fill the row exactly (Row
-     * expand-sharing is unreliable), heights expand so rows share the
-     * mainSlot evenly. Two-wide slots show subject over range;
-     * three-wide slots show the subject only.
+     * One grid row: adaptive safe widths fill round viewports cleanly,
+     * highlighting the active period with primaryContainer.
      */
     private fun MaterialScope.gridRow(
         row: List<ScheduleItem>,
         subjectSp: Float,
         rangeSp: Float,
-        rowCount: Int
+        rowCount: Int,
+        slot2Dp: Float,
+        slot3Dp: Float,
+        currentStartMin: Int,
+        currentEndMin: Int
     ): LayoutElement {
-        val slotWidthDp = if (row.size >= 3) SCHEDULE_SLOT_3_DP else SCHEDULE_SLOT_2_DP
+        val slotWidthDp = if (row.size >= 3) slot3Dp else slot2Dp
         val rowHDp = if (row.size >= 3) {
             ROW_H_3_WIDE_DP
         } else {
@@ -146,6 +157,11 @@ class FullScheduleTileService : TileService() {
         row.forEachIndexed { index, item ->
             if (index > 0) builder.addContent(spacerDp(TILE_GRID_GAP_DP, 1))
             val subject = parseSubject(item.subject).take(TILE_GRID_SUBJECT_CHARS)
+            val itemStart = com.timetable.shared.engine.timeToMinutes(item.start)
+            val itemEnd = com.timetable.shared.engine.timeToMinutes(item.end)
+            val isCurrent = currentStartMin >= 0 && currentEndMin >= 0 &&
+                itemStart >= 0 && itemEnd >= 0 &&
+                currentStartMin >= itemStart && currentEndMin <= itemEnd
             if (row.size >= 3) {
                 builder.addContent(
                     gridPill(
@@ -153,7 +169,8 @@ class FullScheduleTileService : TileService() {
                         line2 = gridOrderLabel(item).takeIf { subject.isNotBlank() }.orEmpty(),
                         subjectSp = 12f,
                         rangeSp = 9f,
-                        widthDp = slotWidthDp
+                        widthDp = slotWidthDp,
+                        isCurrent = isCurrent
                     )
                 )
             } else {
@@ -163,7 +180,8 @@ class FullScheduleTileService : TileService() {
                         line2 = gridOrderLabel(item).takeIf { subject.isNotBlank() }.orEmpty(),
                         subjectSp = subjectSp,
                         rangeSp = rangeSp,
-                        widthDp = slotWidthDp
+                        widthDp = slotWidthDp,
+                        isCurrent = isCurrent
                     )
                 )
             }
@@ -171,15 +189,18 @@ class FullScheduleTileService : TileService() {
         return builder.build()
     }
 
-    /** Uniform kit pill: subject over range, theme colors (M3E dynamic). */
+    /** Kit stadium pill: subject over range, highlights active period with primaryContainer. */
     private fun MaterialScope.gridPill(
         line1: String,
         line2: String,
         subjectSp: Float,
         rangeSp: Float,
-        widthDp: Float
-    ): LayoutElement =
-        LayoutElementBuilders.Box.Builder()
+        widthDp: Float,
+        isCurrent: Boolean
+    ): LayoutElement {
+        val bg = if (isCurrent) colorScheme.primaryContainer.prop else colorScheme.surfaceContainer.prop
+        val fg = if (isCurrent) colorScheme.onPrimaryContainer.prop else colorScheme.onSurface.prop
+        return LayoutElementBuilders.Box.Builder()
             .setWidth(dp(widthDp))
             .setHeight(expand())
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
@@ -188,7 +209,7 @@ class FullScheduleTileService : TileService() {
                 ModifiersBuilders.Modifiers.Builder()
                     .setBackground(
                         ModifiersBuilders.Background.Builder()
-                            .setColor(colorScheme.surfaceContainer.prop)
+                            .setColor(bg)
                             .setCorner(
                                 ModifiersBuilders.Corner.Builder()
                                     .setRadius(dp(200f))
@@ -212,17 +233,18 @@ class FullScheduleTileService : TileService() {
                     .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
                     .apply {
                         addContent(
-                            pillLine(line1, subjectSp, LayoutElementBuilders.FONT_WEIGHT_MEDIUM)
+                            pillLine(line1, subjectSp, LayoutElementBuilders.FONT_WEIGHT_MEDIUM, fg)
                         )
                         if (line2.isNotBlank()) {
                             addContent(
-                                pillLine(line2, rangeSp, LayoutElementBuilders.FONT_WEIGHT_NORMAL)
+                                pillLine(line2, rangeSp, LayoutElementBuilders.FONT_WEIGHT_NORMAL, fg)
                             )
                         }
                     }
                     .build()
             )
             .build()
+    }
 
     /** Expanding spacer that centers fixed-height rows vertically. */
     private fun verticalSpring(): LayoutElement =
@@ -231,14 +253,19 @@ class FullScheduleTileService : TileService() {
             .setHeight(expand())
             .build()
 
-    private fun MaterialScope.pillLine(text: String, sizeSp: Float, weight: Int): LayoutElement =
+    private fun MaterialScope.pillLine(
+        text: String,
+        sizeSp: Float,
+        weight: Int,
+        color: ColorBuilders.ColorProp
+    ): LayoutElement =
         LayoutElementBuilders.Text.Builder()
             .setText(text)
             .setFontStyle(
                 LayoutElementBuilders.FontStyle.Builder()
                     .setSize(sp(sizeSp))
                     .setWeight(weight)
-                    .setColor(colorScheme.onSurface.prop)
+                    .setColor(color)
                     .build()
             )
             .setMaxLines(1)
@@ -278,9 +305,10 @@ class FullScheduleTileService : TileService() {
         )
 }
 
-/** Fixed slot widths: 2x70 + 4 gap fills the safe row (round screens clip 74). */
+/** Minimum slot widths on 192dp round screens (2x70 + 4 gap = 144dp safe width). */
 private const val SCHEDULE_SLOT_2_DP = 70f
 private const val SCHEDULE_SLOT_3_DP = 45f
+private const val TILE_SAFE_HORIZONTAL_INSET_DP = 48
 
 /** Three-wide rows stay short so their 45dp pills keep stadium shape. */
 private const val ROW_H_3_WIDE_DP = 40f

@@ -48,6 +48,14 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { engine.nextSchoolDay() }
     }
 
+    fun selectDate(date: java.time.LocalDate) {
+        viewModelScope.launch { engine.selectDate(date) }
+    }
+
+    fun jumpToToday() {
+        viewModelScope.launch { engine.jumpToToday() }
+    }
+
     override fun onCleared() {
         super.onCleared()
         engine.stop()

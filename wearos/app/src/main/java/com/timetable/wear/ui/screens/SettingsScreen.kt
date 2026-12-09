@@ -1,22 +1,26 @@
 package com.timetable.wear.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.timetable.shared.ui.SettingsViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
@@ -29,10 +33,12 @@ import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.SwitchButton
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import com.timetable.shared.data.local.DenseLayoutMode
+import com.timetable.shared.ui.SettingsViewModel
 
 @Composable
 fun SettingsScreen(
@@ -46,6 +52,13 @@ fun SettingsScreen(
     val mergeConsecutive by viewModel.mergeConsecutive.collectAsStateWithLifecycle()
     val transformationSpec = rememberTransformationSpec()
     val columnState = rememberTransformingLazyColumnState()
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val appVersion = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "1.4" }
+    }
 
     ScreenScaffold(scrollState = columnState) { contentPadding ->
         TransformingLazyColumn(
@@ -53,7 +66,7 @@ fun SettingsScreen(
             contentPadding = contentPadding,
             modifier = Modifier.fillMaxSize()
         ) {
-            item {
+            item(key = "header") {
                 ListHeader(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -64,20 +77,12 @@ fun SettingsScreen(
                     Text("設定")
                 }
             }
-            item {
-                SourceCard(
-                    url = urlInput,
-                    onEdit = onEditUrl,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .transformedHeight(this, transformationSpec)
-                        .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
-                    transformation = SurfaceTransformation(transformationSpec)
-                )
-            }
-            item {
+            item(key = "refresh") {
                 Button(
-                    onClick = viewModel::refresh,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.refresh()
+                    },
                     enabled = !isRefreshing,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -86,15 +91,15 @@ fun SettingsScreen(
                     transformation = SurfaceTransformation(transformationSpec),
                     icon = {
                         if (isRefreshing) {
-                            CircularProgressIndicator(progress = { 0.4f }, modifier = Modifier.padding(4.dp))
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp))
                         }
                     }
                 ) {
-                    Text(if (isRefreshing) "更新中" else "手動更新", maxLines = 1)
+                    Text(if (isRefreshing) "正在同步課表…" else "手動更新", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             message?.let { status ->
-                item {
+                item(key = "status") {
                     StatusCard(
                         message = status,
                         modifier = Modifier
@@ -105,31 +110,53 @@ fun SettingsScreen(
                     )
                 }
             }
-            item {
-                Button(
-                    onClick = viewModel::cycleDenseMode,
+            item(key = "merge_toggle") {
+                SwitchButton(
+                    checked = mergeConsecutive,
+                    onCheckedChange = { checked ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.setMergeConsecutive(checked)
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec)
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
-                    transformation = SurfaceTransformation(transformationSpec)
-                ) {
-                    Text("版面：${DenseLayoutMode.displayText(denseMode)}", maxLines = 1)
-                }
+                    transformation = SurfaceTransformation(transformationSpec),
+                    label = {
+                        Text("連堂合併", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                )
             }
-            item {
+            item(key = "dense_mode") {
                 Button(
-                    onClick = { viewModel.setMergeConsecutive(!mergeConsecutive) },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.cycleDenseMode()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec)
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
-                    transformation = SurfaceTransformation(transformationSpec)
+                    transformation = SurfaceTransformation(transformationSpec),
+                    secondaryLabel = {
+                        Text(DenseLayoutMode.displayText(denseMode), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 ) {
-                    Text(if (mergeConsecutive) "連堂合併：開" else "連堂合併：關", maxLines = 1)
+                    Text("版面密度", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            item {
+            item(key = "source") {
+                SourceCard(
+                    url = urlInput,
+                    onEdit = onEditUrl,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec)
+                )
+            }
+            item(key = "version") {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -137,12 +164,18 @@ fun SettingsScreen(
                         .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
                     transformation = SurfaceTransformation(transformationSpec)
                 ) {
-                    Text("時間表 Wear OS", style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        text = "v1.3",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("時間表 Wear OS", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = "v$appVersion",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -157,50 +190,82 @@ fun UrlEditorScreen(
     val urlInput by viewModel.urlInput.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val columnState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
 
-    ScreenScaffold { contentPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(contentPadding)
-                .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+    ScreenScaffold(scrollState = columnState) { contentPadding ->
+        TransformingLazyColumn(
+            state = columnState,
+            contentPadding = contentPadding,
+            modifier = Modifier.fillMaxSize()
         ) {
-            Text("資料來源", style = MaterialTheme.typography.titleSmall)
-            OutlinedTextField(
-                value = urlInput,
-                onValueChange = viewModel::updateUrl,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("HTTPS URL") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { viewModel.saveUrl() }),
-                enabled = !isRefreshing
-            )
-            Button(
-                onClick = viewModel::saveUrl,
-                enabled = !isRefreshing && urlInput.isNotBlank(),
-                modifier = Modifier.fillMaxWidth(),
-                icon = {
-                    if (isRefreshing) {
-                        CircularProgressIndicator(progress = { 0.4f }, modifier = Modifier.padding(4.dp))
-                    }
+            item(key = "url_header") {
+                ListHeader(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec)
+                ) {
+                    Text("資料來源")
                 }
-            ) {
-                Text(if (isRefreshing) "驗證並更新" else "儲存並更新", maxLines = 1)
             }
-            message?.let { status ->
-                Text(
-                    text = status,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Clip
+            item(key = "url_field") {
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = viewModel::updateUrl,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    singleLine = true,
+                    label = { Text("HTTPS URL") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { viewModel.saveUrl() }),
+                    enabled = !isRefreshing
                 )
             }
-            Button(onClick = onDismiss, enabled = !isRefreshing, modifier = Modifier.fillMaxWidth()) {
-                Text("完成")
+            item(key = "url_save") {
+                Button(
+                    onClick = viewModel::saveUrl,
+                    enabled = !isRefreshing && urlInput.isNotBlank(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec),
+                    icon = {
+                        if (isRefreshing) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                        }
+                    }
+                ) {
+                    Text(if (isRefreshing) "驗證並更新…" else "儲存並更新", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            message?.let { status ->
+                item(key = "url_status") {
+                    StatusCard(
+                        message = status,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
+                        transformation = SurfaceTransformation(transformationSpec)
+                    )
+                }
+            }
+            item(key = "url_done") {
+                Button(
+                    onClick = onDismiss,
+                    enabled = !isRefreshing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec)
+                ) {
+                    Text("完成", maxLines = 1)
+                }
             }
         }
     }
@@ -208,17 +273,24 @@ fun UrlEditorScreen(
 
 @Composable
 private fun SourceCard(url: String, onEdit: () -> Unit, modifier: Modifier, transformation: SurfaceTransformation) {
-    Card(modifier = modifier, transformation = transformation) {
+    Card(
+        onClick = onEdit,
+        modifier = modifier,
+        transformation = transformation
+    ) {
         Text("資料來源", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         Text(
             text = url.ifBlank { "尚未設定" },
             style = MaterialTheme.typography.bodySmall,
             maxLines = 2,
-            overflow = TextOverflow.Clip
+            overflow = TextOverflow.Ellipsis
         )
-        Button(onClick = onEdit, modifier = Modifier.fillMaxWidth()) {
-            Text("編輯 URL", maxLines = 1)
-        }
+        Text(
+            text = "輕觸編輯 URL",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
     }
 }
 
@@ -226,6 +298,6 @@ private fun SourceCard(url: String, onEdit: () -> Unit, modifier: Modifier, tran
 private fun StatusCard(message: String, modifier: Modifier, transformation: SurfaceTransformation) {
     Card(modifier = modifier, transformation = transformation) {
         Text("更新狀態", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        Text(message, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Clip)
+        Text(message, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }
 }

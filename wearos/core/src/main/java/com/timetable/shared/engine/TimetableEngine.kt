@@ -129,6 +129,20 @@ class TimetableEngine @Inject constructor(
         navigateToAdjacentSchoolDay(previous = false)
     }
 
+    suspend fun selectDate(date: LocalDate) {
+        ensureInitialized()
+        val defaultTarget = preferredSchoolDate(LocalDate.now(), repository.data.value) ?: LocalDate.now()
+        refreshForDate(date, followsToday = date == defaultTarget)
+        startTimerIfNeeded()
+    }
+
+    suspend fun jumpToToday() {
+        ensureInitialized()
+        val target = preferredSchoolDate(LocalDate.now(), repository.data.value) ?: LocalDate.now()
+        refreshForDate(target, followsToday = true)
+        startTimerIfNeeded()
+    }
+
     suspend fun refreshFromRemote(urlOverride: String? = null): Result<Unit> {
         ensureInitialized()
         val result = repository.refresh(urlOverride)
@@ -224,7 +238,8 @@ class TimetableEngine @Inject constructor(
             ?: return
         val dates = availableSchoolDates(repository.data.value)
         val target = TimetableLogic.adjacentSchoolDate(selected, dates, previous) ?: return
-        refreshForDate(target, followsToday = target == LocalDate.now())
+        val defaultTarget = preferredSchoolDate(LocalDate.now(), repository.data.value) ?: LocalDate.now()
+        refreshForDate(target, followsToday = target == defaultTarget)
         startTimerIfNeeded()
     }
 
